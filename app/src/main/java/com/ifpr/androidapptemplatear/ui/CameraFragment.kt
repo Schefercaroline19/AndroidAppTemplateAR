@@ -9,6 +9,8 @@ import android.media.AudioTrack
 import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
@@ -29,6 +31,7 @@ import io.github.sceneview.math.Position
 import java.io.File
 import java.io.IOException
 import kotlin.math.sin
+import kotlin.random.Random
 
 class CameraFragment : Fragment() {
 
@@ -36,7 +39,6 @@ class CameraFragment : Fragment() {
     private lateinit var modelNode: ArModelNode
     private lateinit var placeButton: ExtendedFloatingActionButton
     private lateinit var collectButton: ExtendedFloatingActionButton
-    private lateinit var obstacleButton: ExtendedFloatingActionButton
     private lateinit var scoreText: TextView
     private lateinit var livesText: TextView
     private lateinit var sharedViewModel: SharedModelViewModel
@@ -48,6 +50,50 @@ class CameraFragment : Fragment() {
     private var ambientTrack: AudioTrack? = null
 
     private val cameraPermissionCode = 1001
+    private val escapeHandler = Handler(Looper.getMainLooper())
+    private val escapeRandom = Random.Default
+    private val randomEscapeRunnable = object : Runnable {
+        override fun run() {
+            if (!isAdded || partidaEncerrada()) return
+
+            // Só há risco quando existe um personagem carregado na cena.
+            if (!modelReady) {
+                scheduleNextRandomEscape()
+                return
+            }
+
+            val agora = SystemClock.elapsedRealtime()
+            if (!sharedViewModel.registrarDano(agora)) {
+                scheduleNextRandomEscape()
+                return
+            }
+
+            // O personagem "foge": desaparece da cena e retorna após uma pausa.
+            sceneView.removeChild(modelNode)
+            modelReady = false
+            collectButton.isEnabled = false
+            updateLives()
+            toneGenerator?.startTone(ToneGenerator.TONE_PROP_NACK, 250)
+
+            if (sharedViewModel.vidas <= 0) {
+                encerrarJogo("Seus personagens fugiram e suas vidas acabaram.")
+                return
+            }
+
+            Toast.makeText(
+                requireContext(),
+                "Ops! O personagem se assustou e fugiu! Você perdeu 1 vida.",
+                Toast.LENGTH_LONG
+            ).show()
+
+            escapeHandler.postDelayed({
+                if (isAdded && !partidaEncerrada()) {
+                    loadModel(currentModelFile)
+                    scheduleNextRandomEscape()
+                }
+            }, 1800L)
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -62,7 +108,6 @@ class CameraFragment : Fragment() {
         }
         placeButton = view.findViewById(R.id.place)
         collectButton = view.findViewById(R.id.collect)
-        obstacleButton = view.findViewById(R.id.obstacle)
         scoreText = view.findViewById(R.id.scoreText)
         livesText = view.findViewById(R.id.livesText)
 
@@ -84,8 +129,6 @@ class CameraFragment : Fragment() {
         collectButton.isEnabled = false
         collectButton.setOnClickListener { collectCurrentModel() }
 
-        // Interação de obstáculo para acionar e testar a regra de três vidas.
-        obstacleButton.setOnClickListener { registrarContatoComObstaculo() }
         return view
     }
 
@@ -108,15 +151,21 @@ class CameraFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        if (!partidaEncerrada()) startAmbientSound()
+        if (!partidaEncerrada()) {
+            startAmbientSound()
+            scheduleNextRandomEscape()
+        }
     }
 
     override fun onPause() {
+        escapeHandler.removeCallbacks(randomEscapeRunnable)
+        escapeHandler.removeCallbacksAndMessages(null)
         stopAmbientSound()
         super.onPause()
     }
 
     override fun onDestroyView() {
+        escapeHandler.removeCallbacksAndMessages(null)
         stopAmbientSound()
         toneGenerator?.release()
         toneGenerator = null
@@ -222,21 +271,15 @@ class CameraFragment : Fragment() {
         Toast.makeText(requireContext(), "$nome coletado! +1 ponto", Toast.LENGTH_SHORT).show()
     }
 
-    private fun registrarContatoComObstaculo() {
-        if (partidaEncerrada()) return
-        val agora = SystemClock.elapsedRealtime()
-        if (!sharedViewModel.registrarDano(agora)) return
-
-        updateLives()
-        toneGenerator?.startTone(ToneGenerator.TONE_PROP_NACK, 180)
-        if (sharedViewModel.vidas == 0) {
-            encerrarJogo("Suas vidas acabaram.")
-        } else {
-            Toast.makeText(
-                requireContext(),
-                "Obstáculo atingido! Restam ${sharedViewModel.vidas} vidas.",
-                Toast.LENGTH_SHORT
-            ).show()
+    /**
+     * Agenda uma fuga em um intervalo aleatório entre 7 e 15 segundos.
+     * A contagem só causa dano se houver um personagem pronto na cena.
+     */
+    private fun scheduleNextRandomEscape() {
+        escapeHandler.removeCallbacks(randomEscapeRunnable)
+        if (!partidaEncerrada() && isResumed) {
+            val intervalo = escapeRandom.nextLong(7_000L, 15_001L)
+            escapeHandler.postDelayed(randomEscapeRunnable, intervalo)
         }
     }
 
@@ -254,7 +297,7 @@ class CameraFragment : Fragment() {
         modelReady = false
         placeButton.isEnabled = false
         collectButton.isEnabled = false
-        obstacleButton.isEnabled = false
+        escapeHandler.removeCallbacksAndMessages(null)
         stopAmbientSound()
         toneGenerator?.stopTone()
         try {
