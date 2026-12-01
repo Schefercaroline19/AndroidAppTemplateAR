@@ -61,18 +61,6 @@
         app:layout_constraintStart_toStartOf="parent" />
 
     <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
-        android:id="@+id/obstacle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="12dp"
-        android:text="Atingir obstáculo (-1 vida)"
-        android:textColor="#FFFFFFFF"
-        app:backgroundTint="#A83D6F"
-        app:layout_constraintBottom_toTopOf="@id/collect"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
-
-    <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
         android:id="@+id/collect"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
